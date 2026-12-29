@@ -34,14 +34,14 @@ unsafe fn file_list(front: HWND, name: &str) -> bool {
         return false;
     }
     // Explorer can focus the pane itself before any item is selected.
-    match class(focus).as_str() {
+    matches!(
+        class(focus).as_str(),
         "DirectUIHWND"
-        | "SysListView32"
-        | "SHELLDLL_DefView"
-        | "ShellTabWindowClass"
-        | "DUIViewWndClassName" => true,
-        _ => false,
-    }
+            | "SysListView32"
+            | "SHELLDLL_DefView"
+            | "ShellTabWindowClass"
+            | "DUIViewWndClassName"
+    )
 }
 pub struct Desk {
     main: HWND,
@@ -228,17 +228,34 @@ impl Desk {
             }
         }
     }
-    pub unsafe fn letter(&mut self, id: usize) -> Option<String> {
+    pub unsafe fn letter(&mut self, front: HWND, id: usize) -> Option<String> {
         self.keys(false);
-        let front = GetForegroundWindow();
-        if !file_list(front, &class(front)) {
+        if front != GetForegroundWindow() || !file_list(front, &class(front)) {
             return None;
         }
-        Some(
-            (*CHARS.get(id.checked_sub(FIRST)?)? as char)
-                .to_ascii_lowercase()
-                .to_string(),
-        )
+        // WM_HOTKEY supplies a virtual key, not the character on the pane's layout.
+        let vk = *CHARS.get(id.checked_sub(FIRST)?)? as u32;
+        let layout = GetKeyboardLayout(GetWindowThreadProcessId(front, null_mut()));
+        let mut state = [0; 256];
+        state[VK_CAPITAL as usize] = (GetKeyState(VK_CAPITAL as i32) & 1) as u8;
+        state[vk as usize] = 128;
+        let mut buf = [0u16; 8];
+        // Flag 4 leaves the keyboard's dead-key state untouched (Windows 10 1607+).
+        let n = ToUnicodeEx(
+            vk,
+            MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, layout),
+            state.as_ptr(),
+            buf.as_mut_ptr(),
+            buf.len() as _,
+            4,
+            layout,
+        );
+        if n <= 0 {
+            return None;
+        }
+        String::from_utf16(&buf[..n as usize])
+            .ok()
+            .filter(|s| !s.chars().any(char::is_control))
     }
     pub unsafe fn open_suggestion(&self, i: usize, origin: HWND) -> bool {
         if self.bar != origin

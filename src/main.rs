@@ -86,7 +86,9 @@ unsafe fn run() {
         ..Default::default()
     };
     if RegisterClassW(&class) == 0 {
-        assert!(!cfg!(test));
+        #[cfg(test)]
+        panic!("Window initialization failed");
+        #[cfg(not(test))]
         return;
     }
     let h = CreateWindowExW(
@@ -104,7 +106,9 @@ unsafe fn run() {
         null(),
     );
     if h.is_null() {
-        assert!(!cfg!(test));
+        #[cfg(test)]
+        panic!("Window initialization failed");
+        #[cfg(not(test))]
         return;
     }
     let font = CreateFontW(
@@ -344,7 +348,7 @@ unsafe fn run() {
                 SetWindowTextW(desk.input, wide("").as_ptr());
                 String::from_utf16_lossy(&b[..n as usize])
             } else if typing {
-                let Some(c) = desk.letter(msg.wParam) else {
+                let Some(c) = desk.letter(front, msg.wParam) else {
                     continue;
                 };
                 c
@@ -698,7 +702,7 @@ unsafe fn run() {
                     if cfg!(test) {
                         assert_eq!(SendMessageW(list, LB_GETCOUNT, 0, 0) as usize, hits.len());
                         if stress_step < 120 {
-                            if stress_step % 4 == 0 {
+                            if stress_step.is_multiple_of(4) {
                                 assert_eq!(
                                     hits.len(),
                                     1,

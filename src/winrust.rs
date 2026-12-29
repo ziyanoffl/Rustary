@@ -34,7 +34,7 @@ pub unsafe fn pane(h: HWND, focus: HWND) -> bool {
 
 // listing/load.rs writes address_text to both controls. The visible EDIT
 // can contain a search query or an uncommitted path. Never read that input.
-pub unsafe fn folder(h: HWND) -> Option<PathBuf> {
+unsafe fn read_address(h: HWND) -> Option<PathBuf> {
     let edit = address(h);
     if edit.is_null() || IsWindowVisible(edit) != 0 {
         return None;
@@ -63,7 +63,11 @@ pub unsafe fn folder(h: HWND) -> Option<PathBuf> {
         return None;
     }
     let path = PathBuf::from(OsString::from_wide(&text[..n]));
-    (path.is_absolute() && path.is_dir()).then_some(path)
+    path.is_absolute().then_some(path)
+}
+
+pub unsafe fn folder(h: HWND) -> Option<PathBuf> {
+    read_address(h).filter(|p| p.is_dir())
 }
 
 pub unsafe fn folders() -> Vec<PathBuf> {
@@ -76,7 +80,7 @@ pub unsafe fn folders() -> Vec<PathBuf> {
             break;
         }
         if IsWindowVisible(h) != 0 && explorer(h) {
-            if let Some(path) = folder(h) {
+            if let Some(path) = read_address(h) {
                 paths.push(path);
             }
         }
@@ -125,4 +129,68 @@ fn winrust_protocol() {
         payload(dir, Some("😀.txt".as_ref())),
         wide("C:\\日本\0😀.txt")
     );
+}
+
+// Real Win32 controls in a synthetic window. Never activate or automate a user window.
+#[test]
+fn pane_and_address() {
+    unsafe {
+        let instance = GetModuleHandleW(null());
+        let root = wide(ROOT);
+        let chrome = wide("RxChrome");
+        for name in [&root, &chrome] {
+            assert_ne!(
+                RegisterClassW(&WNDCLASSW {
+                    lpfnWndProc: Some(DefWindowProcW),
+                    hInstance: instance,
+                    lpszClassName: name.as_ptr(),
+                    ..Default::default()
+                }),
+                0
+            );
+        }
+        windows_sys::Win32::UI::Controls::InitCommonControls();
+        let make = |parent: HWND, name: &str, style: u32| {
+            let h = CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                wide(name).as_ptr(),
+                null(),
+                style,
+                0,
+                0,
+                1,
+                1,
+                parent,
+                null_mut(),
+                instance,
+                null(),
+            );
+            assert!(!h.is_null());
+            h
+        };
+        let h = make(null_mut(), ROOT, WS_POPUP);
+        assert!(Target::detect(h).is_none());
+        let bar = make(h, "RxChrome", WS_CHILD | WS_VISIBLE);
+        let edit = make(bar, "EDIT", WS_CHILD);
+        let list = make(h, "SysListView32", WS_CHILD | WS_VISIBLE);
+        let rename = make(list, "EDIT", WS_CHILD | WS_VISIBLE);
+        let target = Target::detect(h).unwrap();
+        ShowWindow(h, SW_SHOWNOACTIVATE);
+        assert!(pane(h, list));
+        assert!(!pane(h, rename));
+        assert!(!pane(h, bar));
+        let dir = env!("CARGO_MANIFEST_DIR");
+        SetWindowTextW(edit, wide(dir).as_ptr());
+        assert!(folder(h).is_none());
+        SetWindowTextW(h, wide(dir).as_ptr());
+        assert_eq!(folder(h).as_deref(), Some(Path::new(dir)));
+        ShowWindow(edit, SW_SHOWNOACTIVATE);
+        assert!(!pane(h, edit));
+        assert!(folder(h).is_none());
+        DestroyWindow(h);
+        assert!(!target.go(Path::new(dir)));
+        for name in [&root, &chrome] {
+            UnregisterClassW(name.as_ptr(), instance);
+        }
+    }
 }

@@ -442,7 +442,7 @@ fn live_folder_suggestion() {
             }) else {
                 continue;
             };
-            if dest.path == PathBuf::from(env!("CARGO_MANIFEST_DIR")) {
+            if dest.path == Path::new(env!("CARGO_MANIFEST_DIR")) {
                 continue;
             }
             PostMessageW(button, BM_CLICK, 0, 0);

@@ -65,3 +65,4 @@ jobs:
           cargo build --manifest-path baseline/Cargo.toml --release --locked
           if ($LASTEXITCODE) { throw "Baseline build failed" }
           ./scripts/measure.ps1 -Baseline baseline/target/release -Candidate target/release -Root src | Format-Table -AutoSize
+          ./scripts/runner.ps1
