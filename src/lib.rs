@@ -4,20 +4,23 @@ pub mod settings;
 pub struct Entry {
     pub path: PathBuf,
     name: String,
-    parent: String,
+    parent: std::sync::Arc<str>,
     dir: bool,
 }
 
 impl Entry {
     pub fn new(path: PathBuf, dir: bool) -> Self {
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_lowercase();
         let parent = path
             .parent()
             .unwrap_or(std::path::Path::new(""))
+            .to_string_lossy()
+            .to_lowercase();
+        Self::with_parent(path, dir, parent.into())
+    }
+    fn with_parent(path: PathBuf, dir: bool, parent: std::sync::Arc<str>) -> Self {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
             .to_string_lossy()
             .to_lowercase();
         Self {
@@ -103,6 +106,7 @@ pub fn scan(mut pending: Vec<PathBuf>) -> Index {
         if settings::excluded(&folder, &exclude) || !visited.insert(folder.clone()) {
             continue;
         }
+        let parent: std::sync::Arc<str> = folder.to_string_lossy().to_lowercase().into();
         let Ok(children) = fs::read_dir(folder) else {
             idx.skipped += 1;
             continue;
@@ -123,7 +127,8 @@ pub fn scan(mut pending: Vec<PathBuf>) -> Index {
             if meta.is_dir() && meta.file_attributes() & 0x400 == 0 {
                 pending.push(path.clone());
             }
-            idx.entries.push(Entry::new(path, meta.is_dir()));
+            idx.entries
+                .push(Entry::with_parent(path, meta.is_dir(), parent.clone()));
         }
     }
     idx
@@ -174,6 +179,11 @@ pub fn search_in(
         }
         parents.extend(pieces.filter(|p| !p.is_empty()));
     }
+    let np = system_notepad();
+    let prefer_np = matches!(
+        query.trim(),
+        "notepad" | "notepad.exe" | "app: notepad" | "app: notepad.exe"
+    );
     let mut hits: Vec<_> = idx
         .entries
         .iter()
@@ -190,7 +200,7 @@ pub fn search_in(
             let rank = rank * 2 + usize::from(e.kind() != 'A');
             Some((
                 context.is_some() && e.path.parent() != context,
-                rank,
+                (prefer_np && e.path != np, rank),
                 e.name.len(),
                 &e.name,
                 &e.path,
@@ -283,3 +293,31 @@ fn launcher_filters() {
         assert_eq!(search(&idx, k, 10), [i]);
     }
 }
+
+pub fn system_notepad() -> PathBuf {
+    PathBuf::from(env::var_os("SystemRoot").unwrap_or_else(|| "C:/Windows".into()))
+        .join("System32")
+        .join("notepad.exe")
+}
+pub fn desktop_scan(roots: Vec<PathBuf>) -> Index {
+    let mut idx = scan(roots);
+    let exe = system_notepad();
+    if exe.is_file()
+        && !settings::excluded(&exe, &settings::excludes())
+        && !idx.entries.iter().any(|e| e.path == exe)
+    {
+        idx.entries.push(Entry::new(exe, false));
+    }
+    idx
+}
+#[test]
+fn genuine_notepad_first() {
+    let mut idx = desktop_scan(vec![]);
+    idx.entries.push(Entry::new("Notepad++.lnk".into(), false));
+    idx.entries.push(Entry::new("Notepad.exe".into(), false));
+    assert_eq!(
+        idx.entries[search(&idx, "notepad", 1)[0]].path,
+        system_notepad()
+    );
+}
+pub mod updates;
