@@ -9,8 +9,8 @@ pub const SUGGEST: u32 = WM_APP + 3;
 pub const FIRST: usize = 1000;
 const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-unsafe fn file_list(front: HWND) -> bool {
-    if class(front) != "CabinetWClass" {
+unsafe fn file_list(front: HWND, name: &str) -> bool {
+    if !matches!(name, "CabinetWClass" | winrust::ROOT) {
         return false;
     }
     let mut info = GUITHREADINFO {
@@ -23,6 +23,9 @@ unsafe fn file_list(front: HWND) -> bool {
     let focus = info.hwndFocus;
     if info.hwndActive != front {
         return false;
+    }
+    if name == winrust::ROOT {
+        return winrust::pane(front, focus);
     }
     if focus.is_null() || focus == front {
         return true;
@@ -227,7 +230,8 @@ impl Desk {
     }
     pub unsafe fn letter(&mut self, id: usize) -> Option<String> {
         self.keys(false);
-        if !file_list(GetForegroundWindow()) {
+        let front = GetForegroundWindow();
+        if !file_list(front, &class(front)) {
             return None;
         }
         Some(
@@ -254,11 +258,9 @@ impl Desk {
     }
     pub unsafe fn tick(&mut self) {
         let f = GetForegroundWindow();
-        self.keys(file_list(f));
-        if matches!(
-            class(f).as_str(),
-            "MultitaskingViewFrame" | "TaskSwitcherWnd"
-        ) {
+        let name = class(f);
+        self.keys(file_list(f, &name));
+        if matches!(name.as_str(), "MultitaskingViewFrame" | "TaskSwitcherWnd") {
             return;
         }
         if f == self.bar {
@@ -268,7 +270,7 @@ impl Desk {
             return;
         }
         if f != self.prev
-            || (self.dialog.is_null() && class(f) == "#32770" && Target::detect(f).is_some())
+            || (self.dialog.is_null() && name == "#32770" && Target::detect(f).is_some())
         {
             let t = Target::detect(f);
             if t.is_some_and(|v| !v.dialog) {

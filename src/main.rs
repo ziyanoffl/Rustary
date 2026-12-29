@@ -4,6 +4,7 @@ mod edit;
 mod integration;
 mod popup;
 mod ui;
+mod winrust;
 use integration::Target;
 use notify::Watcher;
 use rustary::{roots, scan, search_in};
@@ -464,13 +465,21 @@ unsafe fn run() {
                     };
                     let selected = &entry.path;
                     if let Some(t) = target {
-                        if t.dialog || selected.is_dir() || GetKeyState(VK_CONTROL as i32) < 0 {
-                            let folder = if selected.is_dir() {
+                        let directory = selected.is_dir();
+                        if t.dialog || directory || GetKeyState(VK_CONTROL as i32) < 0 {
+                            let folder = if directory {
                                 selected.as_path()
                             } else {
                                 selected.parent().unwrap_or(selected)
                             };
-                            if t.go(folder) {
+                            if t.navigate(
+                                folder,
+                                if directory {
+                                    None
+                                } else {
+                                    selected.file_name()
+                                },
+                            ) {
                                 ShowWindow(h, SW_HIDE);
                             } else {
                                 ShowWindow(h, SW_SHOW);

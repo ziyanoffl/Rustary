@@ -23,7 +23,17 @@ pub fn suggestions(preferred: usize) -> mpsc::Receiver<rustary::Index> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut idx = rustary::Index::default();
-        let mut seen = std::collections::HashSet::new();
+        let mut add = |path: PathBuf| {
+            if path.is_absolute()
+                && path.is_dir()
+                && !idx
+                    .entries
+                    .iter()
+                    .any(|e| e.path.as_os_str().eq_ignore_ascii_case(path.as_os_str()))
+            {
+                idx.entries.push(rustary::Entry::new(path, true));
+            }
+        };
         let active = if preferred != 0 {
             Some(current_folder(preferred as HWND))
         } else {
@@ -37,14 +47,15 @@ pub fn suggestions(preferred: usize) -> mpsc::Receiver<rustary::Index> {
         .output()
         {
             for line in String::from_utf8_lossy(&out.stdout).lines() {
-                let path = PathBuf::from(line);
-                if path.is_absolute() && path.is_dir() && seen.insert(path.clone()) {
-                    idx.entries.push(rustary::Entry::new(path, true));
-                }
+                add(line.into());
             }
         }
+        for path in unsafe { winrust::folders() } {
+            add(path);
+        }
         if let Some(Ok(p)) = active.map(|r| r.recv_timeout(Duration::from_millis(800))) {
-            idx.entries.retain(|e| e.path != p);
+            idx.entries
+                .retain(|e| !e.path.as_os_str().eq_ignore_ascii_case(p.as_os_str()));
             idx.entries.insert(0, rustary::Entry::new(p, true));
         }
         let _ = tx.send(idx);
@@ -68,10 +79,13 @@ pub struct Target {
     h: HWND,
     pid: u32,
     pub dialog: bool,
+    winrust: bool,
 }
 impl Target {
     pub unsafe fn detect(h: HWND) -> Option<Self> {
-        let dialog = match class(h).as_str() {
+        let name = class(h);
+        let dialog = match name.as_str() {
+            winrust::ROOT if winrust::explorer(h) => false,
             "CabinetWClass" => false,
             "#32770" => {
                 let mut found = false;
@@ -85,14 +99,29 @@ impl Target {
         };
         let mut pid = 0;
         GetWindowThreadProcessId(h, &mut pid);
-        Some(Self { h, pid, dialog })
+        Some(Self {
+            h,
+            pid,
+            dialog,
+            winrust: name == winrust::ROOT,
+        })
     }
     pub unsafe fn go(self, path: &Path) -> bool {
+        self.navigate(path, None)
+    }
+    pub unsafe fn navigate(self, path: &Path, file: Option<&std::ffi::OsStr>) -> bool {
         let Some(now) = Self::detect(self.h) else {
             return false;
         };
-        if now.pid != self.pid || now.dialog != self.dialog || !path.is_dir() {
+        if now.pid != self.pid
+            || now.winrust != self.winrust
+            || now.dialog != self.dialog
+            || !path.is_dir()
+        {
             return false;
+        }
+        if self.winrust {
+            return winrust::navigate(self.h, path, file);
         }
         if !self.dialog {
             let ok = shell(include_str!("tab.ps1"))
@@ -320,6 +349,12 @@ pub fn current_folder(hwnd: HWND) -> mpsc::Receiver<PathBuf> {
     let id = hwnd as usize;
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
+        if unsafe { class(id as HWND) } == winrust::ROOT {
+            if let Some(path) = unsafe { winrust::folder(id as HWND) } {
+                let _ = tx.send(path);
+            }
+            return;
+        }
         if let Ok(out) = shell(include_str!("tab.ps1"))
             .env("RUSTARY_ACTION", "read")
             .env("RUSTARY_HWND", id.to_string())
