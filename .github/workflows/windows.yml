@@ -24,8 +24,10 @@ jobs:
           rustup component add rustfmt
       - name: Check formatting
         run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked -- --show-output
       - name: Build optimized executables
         run: cargo build --locked --release
       - name: Smoke-test the release CLI
@@ -37,11 +39,25 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist
-          Copy-Item target/release/rustary.exe,target/release/find-local.exe,assets/rustary.ico,README.md dist/
+          Copy-Item target/release/rustary.exe,target/release/find-local.exe,assets/rustary.ico,README.md,VALIDATION.md,scripts/Install.cmd dist/
           Copy-Item assets dist/assets -Recurse
           Get-FileHash dist/*.exe -Algorithm SHA256 | ForEach-Object {
             "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)"
           } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+      - name: Verify per-user installation on the disposable Windows runner
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          ./dist/Install.cmd
+          if ($LASTEXITCODE) { throw "Setup failed" }
+          Start-Sleep -Seconds 3
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Rustary.lnk'
+          if (!(Test-Path $link)) { throw "Missing Start menu shortcut" }
+          $exe = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          $app = Get-Process rustary | Where-Object Path -eq $exe
+          if (!$app -or (Get-FileHash $exe).Hash -ne (Get-FileHash dist/rustary.exe).Hash) { throw "Installed build mismatch" }
+          $app.Kill()
+          $app.WaitForExit()
       - name: Upload tested Windows binaries
         uses: actions/upload-artifact@v4
         with:
@@ -49,3 +65,18 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+          persist-credentials: false
+      - name: Compare optimized builds on the same source tree
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          cargo build --manifest-path baseline/Cargo.toml --release --locked
+          if ($LASTEXITCODE) { throw "Baseline build failed" }
+          ./scripts/measure.ps1 -Baseline baseline/target/release -Candidate target/release -Root src | Format-Table -AutoSize
+          ./scripts/runner.ps1

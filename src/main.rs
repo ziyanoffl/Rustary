@@ -1,8 +1,10 @@
 #![windows_subsystem = "windows"]
 mod desktop;
+mod edit;
 mod integration;
 mod popup;
 mod ui;
+mod winrust;
 use integration::Target;
 use notify::Watcher;
 use rustary::{roots, scan, search_in};
@@ -84,7 +86,9 @@ unsafe fn run() {
         ..Default::default()
     };
     if RegisterClassW(&class) == 0 {
-        assert!(!cfg!(test));
+        #[cfg(test)]
+        panic!("Window initialization failed");
+        #[cfg(not(test))]
         return;
     }
     let h = CreateWindowExW(
@@ -102,7 +106,9 @@ unsafe fn run() {
         null(),
     );
     if h.is_null() {
-        assert!(!cfg!(test));
+        #[cfg(test)]
+        panic!("Window initialization failed");
+        #[cfg(not(test))]
         return;
     }
     let font = CreateFontW(
@@ -269,6 +275,9 @@ unsafe fn run() {
         if cfg!(test) && msg.message != WM_TIMER {
             continue;
         }
+        if (msg.hwnd == edit || msg.hwnd == desk.input) && edit::consume(&msg) {
+            continue;
+        }
         let key = if msg.message == WM_KEYDOWN {
             msg.wParam as u16
         } else {
@@ -339,7 +348,7 @@ unsafe fn run() {
                 SetWindowTextW(desk.input, wide("").as_ptr());
                 String::from_utf16_lossy(&b[..n as usize])
             } else if typing {
-                let Some(c) = desk.letter(msg.wParam) else {
+                let Some(c) = desk.letter(front, msg.wParam) else {
                     continue;
                 };
                 c
@@ -460,13 +469,21 @@ unsafe fn run() {
                     };
                     let selected = &entry.path;
                     if let Some(t) = target {
-                        if t.dialog || selected.is_dir() || GetKeyState(VK_CONTROL as i32) < 0 {
-                            let folder = if selected.is_dir() {
+                        let directory = selected.is_dir();
+                        if t.dialog || directory || GetKeyState(VK_CONTROL as i32) < 0 {
+                            let folder = if directory {
                                 selected.as_path()
                             } else {
                                 selected.parent().unwrap_or(selected)
                             };
-                            if t.go(folder) {
+                            if t.navigate(
+                                folder,
+                                if directory {
+                                    None
+                                } else {
+                                    selected.file_name()
+                                },
+                            ) {
                                 ShowWindow(h, SW_HIDE);
                             } else {
                                 ShowWindow(h, SW_SHOW);
@@ -614,35 +631,65 @@ unsafe fn run() {
                     }
                 }
             }
-            if let Some(idx) = (!hold).then(|| rx.try_recv().ok()).flatten() {
+            // A late folder response or rescan can reorder results after the user
+            // has moved off the first hit. Remember the path only on a refresh.
+            let replacement = (!hold).then(|| rx.try_recv().ok()).flatten();
+            let local = match local_rx.as_ref().map(|r| r.try_recv()) {
+                Some(Ok(items)) => {
+                    local_rx = None;
+                    Some(items)
+                }
+                Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                    local_rx = None;
+                    None
+                }
+                _ => None,
+            };
+            let preserve = if !quick && (replacement.is_some() || local.is_some()) {
+                let previous = last.take();
+                let row = SendMessageW(list, LB_GETCURSEL, 0, 0);
+                if row > 0 {
+                    hits.get(row as usize)
+                        .and_then(|&i| index.as_ref()?.entries.get(i))
+                        .map(|e| (previous, e.path.clone()))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some(idx) = replacement {
                 scanning = false;
                 base_count = idx.entries.len();
                 index = Some(idx);
-                if let Some(p) = context.clone() {
-                    local_rx = Some(integration::list_folder(p));
+                if local.is_none() {
+                    if let Some(p) = context.clone() {
+                        local_rx = Some(integration::list_folder(p));
+                    }
                 }
-                last = None;
             }
             if local_rx.is_some() && index.is_none() {
                 index = Some(rustary::Index::default());
                 base_count = 0;
             }
-            if let Some(idx) = index.as_mut() {
-                if let Some(Ok((path, extra))) = local_rx.as_ref().map(|r| r.try_recv()) {
-                    local_rx = None;
-                    idx.entries.truncate(base_count);
-                    let known: std::collections::HashSet<_> = idx
-                        .entries
-                        .iter()
-                        .filter(|e| e.path.parent() == Some(path.as_path()))
-                        .map(|e| e.path.clone())
-                        .collect();
-                    idx.entries.extend(extra.into_iter().filter(|e| {
-                        !known.contains(&e.path) && !rustary::settings::excluded(&e.path, &excludes)
-                    }));
-                    context = Some(path);
-                    last = None;
+            if let Some((path, mut extra)) = local {
+                let idx = index.get_or_insert_with(rustary::Index::default);
+                if idx.entries.is_empty() {
+                    base_count = 0;
                 }
+                idx.entries.truncate(base_count);
+                let known: std::collections::HashSet<_> = idx
+                    .entries
+                    .iter()
+                    .filter(|e| e.path.parent() == Some(path.as_path()))
+                    .map(|e| e.path.as_path())
+                    .collect();
+                extra.retain(|e| {
+                    !known.contains(e.path.as_path())
+                        && !rustary::settings::excluded(&e.path, &excludes)
+                });
+                idx.entries.extend(extra);
+                context = Some(path);
             }
 
             if !cfg!(test) && IsWindowVisible(h) == 0 {
@@ -669,6 +716,10 @@ unsafe fn run() {
                         Vec::new()
                     };
                     pos.apply(h, expand, hits.len());
+                    let row = preserve
+                        .filter(|(previous, _)| previous.as_ref() == Some(&q))
+                        .and_then(|(_, p)| hits.iter().position(|&i| idx.entries[i].path == p))
+                        .unwrap_or(0);
                     last = Some(q);
                     SendMessageW(list, WM_SETREDRAW, 0, 0);
                     SendMessageW(list, LB_RESETCONTENT, 0, 0);
@@ -679,13 +730,13 @@ unsafe fn run() {
                             .collect();
                         SendMessageW(list, LB_ADDSTRING, 0, path.as_ptr() as _);
                     }
-                    SendMessageW(list, LB_SETCURSEL, 0, 0);
+                    SendMessageW(list, LB_SETCURSEL, row, 0);
                     SendMessageW(list, WM_SETREDRAW, 1, 0);
                     InvalidateRect(list, null(), 1);
                     if cfg!(test) {
                         assert_eq!(SendMessageW(list, LB_GETCOUNT, 0, 0) as usize, hits.len());
                         if stress_step < 120 {
-                            if stress_step % 4 == 0 {
+                            if stress_step.is_multiple_of(4) {
                                 assert_eq!(
                                     hits.len(),
                                     1,

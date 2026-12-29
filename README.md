@@ -24,6 +24,7 @@ If another launcher owns Alt+Space, try **Alt+Shift+Space**. Rustary retries the
 | Action | Shortcut |
 | --- | --- |
 | Show or hide the launcher | Alt+Space |
+| Delete the selection or the previous word in the search field | Ctrl+Backspace |
 | Move through results | ↑ / ↓ or Page Up / Page Down |
 | Open a result or navigate a folder | Enter or a single click |
 | Go to a file’s parent when launched from Explorer | Ctrl+Enter |
@@ -33,6 +34,19 @@ If another launcher owns Alt+Space, try **Alt+Shift+Space**. Rustary retries the
 | Switch between open Explorer folders and indexed results | F6 |
 | Hide Rustary and return focus | Esc |
 | Quit while the launcher is visible | Alt+F4 |
+
+## WinRust Explorer preview
+
+For this preview, extract the complete ZIP. Close any running Rustary with Alt+F4 while its popup is visible. Double-click **Install.cmd** to check the executable checksum, copy Rustary into a versioned folder under `%LOCALAPPDATA%\Programs\Rustary`, update the Start menu shortcut and launch it. Existing settings are preserved. To stay portable, run **rustary.exe** directly.
+
+Rustary can use [WinRust rust-explorer](https://github.com/HuhDept/WinRust/tree/925a765607bb968f62de58f3e09cdc06644e7a87/plugins/rust-explorer) alongside Windows Explorer. The integration targets source revision `925a765` (crate 0.1.0). Standalone and bundled builds using that window layout and protocol are candidates for testing. No released version has completed desktop validation yet.
+
+- Type an unmodified letter or digit with the file list focused. Rustary translates the first key using the foreground keyboard layout. Space, checkbox clicks and modifier shortcuts remain available to Explorer. For IME composition or dead keys, open Rustary with the shortcut first.
+- Enter opens files normally. For folders, WinRust may reuse the active location or open a tab. Ctrl+Enter on a file requests selection in its parent. WinRust acknowledges the request before navigation finishes.
+- F6, dialog suggestions, Quick Switch and local ranking use the active filesystem folder of each readable window. Rustary skips ambiguous addresses, virtual locations and search views. Inactive tabs, desktop mode and the recycle bin have no dedicated support.
+- WinRust’s optional launcher can own Alt+Space. The existing Alt+Shift+Space fallback applies.
+
+Ctrl+Backspace now uses the Windows edit control’s word boundaries and avoids inserting the DELETE character. The change applies only in Rustary’s search and folder fields. See [Windows validation](VALIDATION.md) for compatibility checks and remaining limitations.
 
 ## Search by example
 
