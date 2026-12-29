@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod desktop;
+mod edit;
 mod integration;
 mod popup;
 mod ui;
@@ -267,6 +268,9 @@ unsafe fn run() {
     let mut msg = MSG::default();
     while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
         if cfg!(test) && msg.message != WM_TIMER {
+            continue;
+        }
+        if (msg.hwnd == edit || msg.hwnd == desk.input) && edit::consume(&msg) {
             continue;
         }
         let key = if msg.message == WM_KEYDOWN {
