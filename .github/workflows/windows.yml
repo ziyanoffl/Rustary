@@ -66,3 +66,16 @@ jobs:
           if ($LASTEXITCODE) { throw "Baseline build failed" }
           ./scripts/measure.ps1 -Baseline baseline/target/release -Candidate target/release -Root src | Format-Table -AutoSize
           ./scripts/runner.ps1
+      - name: Verify per-user installation on the disposable Windows runner
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          ./dist/Install.cmd
+          if ($LASTEXITCODE) { throw "Setup failed" }
+          Start-Sleep -Seconds 3
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Rustary.lnk'
+          if (!(Test-Path $link)) { throw "Missing Start menu shortcut" }
+          $exe = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          $app = Get-Process rustary | Where-Object Path -eq $exe
+          if (!$app -or (Get-FileHash $exe).Hash -ne (Get-FileHash dist/rustary.exe).Hash) { throw "Installed build mismatch" }
+          $app.Kill()
