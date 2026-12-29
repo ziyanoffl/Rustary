@@ -18,7 +18,7 @@ public static class Probe {
     public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, string text);
 }
 '@
-if ([Probe]::FindWindow('Rustary',[NullString]::Value)) { throw 'Rustary already running' }
+if ([Probe]::FindWindow('Rustary',[NullString]::Value) -ne [IntPtr]::Zero) { throw 'Rustary already running' }
 foreach ($build in 'baseline/target/release','target/release') {
     $app = Start-Process "$build/rustary.exe" -ArgumentList 'src' -PassThru
     try {

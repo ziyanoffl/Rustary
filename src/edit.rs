@@ -86,6 +86,7 @@ fn native_edit() {
             read()
         );
         assert_eq!(ch.wParam, 127);
+        assert_eq!(read(), "\u{7f}");
         assert!(consume(&ch));
         for (s, a, b, want) in [
             ("hello world", 11, 11, "hello "),
@@ -114,6 +115,12 @@ fn native_edit() {
         assert!(!consume(&key));
         SetKeyboardState([0u8; 256].as_ptr());
         assert!(!consume(&key));
+        SetWindowTextW(h, wide("abc").as_ptr());
+        SendMessageW(h, EM_SETSEL, 2, 2);
+        SendMessageW(h, WM_CHAR, 8, 1);
+        assert_eq!(read(), "ac");
+        SendMessageW(h, WM_KEYDOWN, VK_DELETE as usize, 1);
+        assert_eq!(read(), "a");
         SetKeyboardState(old.as_ptr());
         DestroyWindow(h);
     }

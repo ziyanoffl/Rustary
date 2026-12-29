@@ -39,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist
-          Copy-Item target/release/rustary.exe,target/release/find-local.exe,assets/rustary.ico,README.md dist/
+          Copy-Item target/release/rustary.exe,target/release/find-local.exe,assets/rustary.ico,README.md,VALIDATION.md,scripts/Install.cmd dist/
           Copy-Item assets dist/assets -Recurse
           Get-FileHash dist/*.exe -Algorithm SHA256 | ForEach-Object {
             "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)"
