@@ -44,9 +44,8 @@ unsafe fn icon(path: &str, dir: bool, app: bool) -> HICON {
         format!(".{}", path.rsplit('.').next().unwrap_or(""))
     };
     ICONS.with(|m| {
-        let mut map = m.borrow_mut();
-        if let Some(i) = map.get(&key) {
-            return *i as _;
+        if let Some(i) = m.borrow().get(&key).copied() {
+            return i as _;
         }
         let mut info = SHFILEINFOW::default();
         let flags = SHGFI_ICON | if app { 0 } else { SHGFI_USEFILEATTRIBUTES };
@@ -58,6 +57,7 @@ unsafe fn icon(path: &str, dir: bool, app: bool) -> HICON {
             flags,
         );
         let i = info.hIcon;
+        let mut map = m.borrow_mut();
         if map.len() >= 256 {
             for (_, v) in map.drain() {
                 DestroyIcon(v as _);
@@ -85,7 +85,40 @@ pub unsafe fn draw(l: isize) -> isize {
         FillRect(dc, &r, br);
         DeleteObject(br);
     };
-    if d.CtlID >= 10 {
+    if d.CtlID == 14 {
+        fill(0x261F1B);
+        let f = CreateFontW(
+            -20,
+            0,
+            0,
+            0,
+            400,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            5,
+            0,
+            wide("Segoe MDL2 Assets").as_ptr(),
+        );
+        let old = SelectObject(dc, f);
+        SetTextColor(dc, 0xDFCDBA);
+        SetBkMode(dc, TRANSPARENT as _);
+        let mut rr = r;
+        DrawTextW(
+            dc,
+            wide("").as_ptr(),
+            -1,
+            &mut rr,
+            DT_SINGLELINE | DT_CENTER | DT_VCENTER,
+        );
+        SelectObject(dc, old);
+        DeleteObject(f);
+        return 1;
+    }
+    if (10..14).contains(&d.CtlID) {
         let active = GetWindowLongPtrW(d.hwndItem, GWLP_USERDATA) != 0;
         let label = ["All", "Apps", "Files", "Folders", "Settings"][(d.CtlID - 10) as usize];
         fill(if active {
@@ -116,10 +149,13 @@ pub unsafe fn draw(l: isize) -> isize {
     let mut b = vec![0u16; len as usize + 1];
     SendMessageW(d.hwndItem, LB_GETTEXT, d.itemID as _, b.as_mut_ptr() as _);
     let data = String::from_utf16_lossy(&b[..len as usize]);
-    let (kind, path) = data.split_at(1);
+    let Some((kind, path)) = data.split_at_checked(1) else {
+        return 1;
+    };
     let p = std::path::Path::new(path);
     let dir = kind == "D";
     let app = kind == "A";
+    let shortcut = app && !path.to_lowercase().ends_with(".exe");
     let name = if app { p.file_stem() } else { p.file_name() }
         .unwrap_or(p.as_os_str())
         .to_string_lossy();
@@ -145,13 +181,13 @@ pub unsafe fn draw(l: isize) -> isize {
     text(
         dc,
         &name,
-        rect(64, if app { 15 } else { 4 }, width - 190, 26),
+        rect(64, if shortcut { 15 } else { 4 }, width - 190, 26),
         17,
         600,
         0xFFF7EF,
         0,
     );
-    if !app {
+    if !shortcut {
         text(
             dc,
             &parent,

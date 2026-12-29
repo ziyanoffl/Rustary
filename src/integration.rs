@@ -17,10 +17,18 @@ pub fn shell(script: &str) -> Command {
     cmd
 }
 pub fn open_folders() -> mpsc::Receiver<rustary::Index> {
+    suggestions(0)
+}
+pub fn suggestions(preferred: usize) -> mpsc::Receiver<rustary::Index> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut idx = rustary::Index::default();
         let mut seen = std::collections::HashSet::new();
+        let active = if preferred != 0 {
+            Some(current_folder(preferred as HWND))
+        } else {
+            None
+        };
         if let Ok(out) = shell(
             r#"[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
  foreach($w in (New-Object -ComObject Shell.Application).Windows()){
@@ -34,6 +42,10 @@ pub fn open_folders() -> mpsc::Receiver<rustary::Index> {
                     idx.entries.push(rustary::Entry::new(path, true));
                 }
             }
+        }
+        if let Some(Ok(p)) = active.map(|r| r.recv_timeout(Duration::from_millis(800))) {
+            idx.entries.retain(|e| e.path != p);
+            idx.entries.insert(0, rustary::Entry::new(p, true));
         }
         let _ = tx.send(idx);
     });
@@ -351,4 +363,89 @@ pub fn list_folder(path: PathBuf) -> LocalItems {
         let _ = tx.send((path, entries));
     });
     rx
+}
+#[test]
+#[ignore = "Requires running Rustary and an open filesystem Explorer window"]
+fn live_folder_suggestion() {
+    unsafe {
+        let names = open_folders().recv_timeout(Duration::from_secs(6)).unwrap();
+        let title = format!("Rustary save test {}", std::process::id());
+        let mut child = shell(
+            r#"Add-Type -AssemblyName System.Windows.Forms
+ $d=New-Object System.Windows.Forms.SaveFileDialog
+ $d.Title=$env:TITLE
+ $d.InitialDirectory=$env:BASE
+ $d.FileName='untouched.txt'
+ $null=$d.ShowDialog()"#,
+        )
+        .env("TITLE", &title)
+        .env("BASE", env!("CARGO_MANIFEST_DIR"))
+        .spawn()
+        .unwrap();
+        let mut ok = false;
+        for _ in 0..60 {
+            thread::sleep(Duration::from_millis(100));
+            let h = FindWindowW(wide("#32770").as_ptr(), wide(&title).as_ptr());
+            if h.is_null() {
+                continue;
+            }
+            let bar = FindWindowW(wide("RustaryFolderBar").as_ptr(), null());
+            if bar.is_null() {
+                continue;
+            }
+            let button = GetDlgItem(bar, 20);
+            if IsWindowVisible(button) == 0 || GetForegroundWindow() != h {
+                continue;
+            }
+            let mut label = [0u16; 512];
+            let n = GetWindowTextW(button, label.as_mut_ptr(), 512);
+            let caption = String::from_utf16_lossy(&label[..n as usize]);
+            let Some(dest) = names.entries.iter().find(|e| {
+                e.path
+                    .file_name()
+                    .is_some_and(|s| s.to_string_lossy() == caption)
+            }) else {
+                continue;
+            };
+            if dest.path == PathBuf::from(env!("CARGO_MANIFEST_DIR")) {
+                continue;
+            }
+            PostMessageW(button, BM_CLICK, 0, 0);
+            thread::sleep(Duration::from_millis(1000));
+            let mut values = Vec::<String>::new();
+            unsafe extern "system" fn collect(h: HWND, l: LPARAM) -> i32 {
+                let mut b = [0u16; 1024];
+                let mut n = 0;
+                SendMessageTimeoutW(
+                    h,
+                    WM_GETTEXT,
+                    1024,
+                    b.as_mut_ptr() as _,
+                    SMTO_ABORTIFHUNG,
+                    100,
+                    &mut n,
+                );
+                if n > 0 && n < 1024 {
+                    (*(l as *mut Vec<String>)).push(String::from_utf16_lossy(&b[..n]));
+                }
+                1
+            }
+            EnumChildWindows(h, Some(collect), &mut values as *mut _ as _);
+            let path_ok = values
+                .iter()
+                .any(|s| s.contains(&*dest.path.to_string_lossy()));
+            let file_ok = values.iter().any(|s| s == "untouched.txt");
+            eprintln!("Clicked folder suggestion. Location matched {path_ok}, filename retained {file_ok}");
+            ok = path_ok && file_ok;
+            break;
+        }
+        let h = FindWindowW(wide("#32770").as_ptr(), wide(&title).as_ptr());
+        if !h.is_null() {
+            PostMessageW(h, WM_CLOSE, 0, 0);
+        }
+        thread::sleep(Duration::from_millis(300));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(ok);
+    }
 }

@@ -1,0 +1,51 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select stable MSVC Rust
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          rustup component add rustfmt
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Test
+        run: cargo test --locked
+      - name: Build optimized executables
+        run: cargo build --locked --release
+      - name: Smoke-test the release CLI
+        shell: pwsh
+        run: |
+          $matchesFound = & ./target/release/find-local.exe ./src "file: popup.rs"
+          if ($LASTEXITCODE -ne 0 -or -not ($matchesFound -match "popup\.rs$")) { throw "Search smoke test failed" }
+      - name: Prepare Windows package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist
+          Copy-Item target/release/rustary.exe,target/release/find-local.exe,assets/rustary.ico,README.md dist/
+          Copy-Item assets dist/assets -Recurse
+          Get-FileHash dist/*.exe -Algorithm SHA256 | ForEach-Object {
+            "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)"
+          } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+      - name: Upload tested Windows binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rustary-Windows-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

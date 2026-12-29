@@ -1,52 +1,123 @@
-# Rustary 0.3.0
+# Rustary — A Listary replacement built in Rust
 
-Native Windows file launcher with a dark theme, Explorer type-to-search and a floating folder search strip for standard Windows Open and Save dialogs.
+Rustary is an independent, keyboard-driven Listary replacement for Windows 10 and 11. Open apps, search local files, and bring an Explorer folder into a Save As dialog without copying its path.
 
-## Download
+![Rustary interface illustration showing a folder and a Markdown file](assets/overview.svg)
 
-Download [Rustary for Windows x64](https://github.com/ziyanoffl/Rustary/releases/tag/v0.3.0). Run rustary.exe for the desktop launcher. The separate find-local.exe command line tool is optional. These portable builds are unsigned.
+[Releases](https://github.com/ziyanoffl/Rustary/releases) · [Build from source](#build-from-source) · [Performance notes](#performance-notes) · [Report a bug](https://github.com/ziyanoffl/Rustary/issues)
 
-## Results and settings
+[![Windows build](https://github.com/ziyanoffl/Rustary/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/ziyanoffl/Rustary/actions/workflows/windows.yml)
 
-The launcher shows Windows icons and type labels. Applications and shortcuts use display names, while files and folders show the parent path on a second line. Click All, Apps, Files or Folders, or press Tab to cycle categories. Apps includes .exe, .lnk and .appref-ms entries. A shortcut to a document can therefore appear under Apps.
+**Get the latest build** — Open [Windows builds](https://github.com/ziyanoffl/Rustary/actions/workflows/windows.yml?query=branch%3Amain), choose a successful main run and download **Rustary-Windows-x64** from Artifacts. Sign in to GitHub to download the ZIP. Extract it before launching. Builds are retained for 30 days. The v0.3.0 release predates the compact launcher and folder suggestions.
 
-Click Settings or press F2. Add or remove search folders, then exclude specific paths with Add folder or enter a directory name and select Add name to skip it at every depth. Save & rescan updates the index and watchers. Restore defaults resets both lists before saving. The initial exclusions are .git, .svn, .hg, node_modules, __pycache__, $Recycle.Bin, System Volume Information and .venv.
+## First minute
 
-Configuration is stored in %LOCALAPPDATA%\Rustary\settings.txt. Explicit command line roots take precedence over configured roots. Open Explorer windows can still appear in the F6 switcher. Settings uses Windows PowerShell and Windows Forms.
+1. Run **rustary.exe**. No administrator access is required. The optional **find-local.exe** is the command-line search tool.
+2. Press **Alt+Space**, type **notepad**, then click the result or press **Enter**. The launcher hides after opening the app. Press Alt+Space again to bring it back.
+3. In Explorer, focus the file pane and type a few letters. No selection is needed. Results expand upward from the bottom of the window. The active folder gets priority once Windows reports its location.
+4. In an Open or Save As dialog, look for the Rustary strip. Click an open folder to navigate there, or type to search. You still control the final Open or Save action.
 
-## Using Rustary
+If another launcher owns Alt+Space, try **Alt+Shift+Space**. Rustary retries the default shortcut every five seconds. Alt+Space temporarily replaces the Windows system menu shortcut while registered.
 
-Launch Rustary from Start. Press Alt+Space to show or hide it. Esc hides the window, and closing the main window quits. Opening Rustary again restores the existing window. When Alt+Space is taken, Rustary tries Alt+Shift+Space and checks every five seconds for the default shortcut to become available. The window title shows the active shortcut.
+## Keyboard reference
 
-- **Explorer** — Focus the file list, then start with an unmodified A–Z or 0–9 key. Rustary starts a query and prioritizes the active folder once it loads. Enter navigates a folder or opens a file. Ctrl+Enter goes to a file’s parent. Use Alt+Space for other initial characters. The address bar, search field and filename editor keep their native behavior.
-- **Open and Save As** — Type into the dark strip attached to the dialog. Results open in Rustary. Choosing a folder changes the dialog location. Choosing a file navigates to its parent. Complete the Open or Save action yourself.
-- **Automatic Quick Switch** — From a standard dialog, switch to Explorer, navigate to a folder and switch directly back. Rustary changes the dialog location to that folder. For manual switching press Alt+Space in the dialog to list open Explorer folders.
-- **Search** — F6 switches between open Explorer folders and indexed results. Arrow keys move the selection. F5 rebuilds the index. Enter opens the selected item, including programs and shortcuts.
-- **Examples** — Try `vs` for Visual Studio, `win\note` to match notepad inside Windows or `pic: photo doc\` for an image under Documents. Filters include folder:, file:, doc:, pic:, audio: and video:.
+| Action | Shortcut |
+| --- | --- |
+| Show or hide the launcher | Alt+Space |
+| Move through results | ↑ / ↓ or Page Up / Page Down |
+| Open a result or navigate a folder | Enter or a single click |
+| Go to a file’s parent when launched from Explorer | Ctrl+Enter |
+| Cycle All, Apps, Files and Folders | Tab |
+| Change search locations and exclusions | F2 or the gear |
+| Rebuild the index | F5 |
+| Switch between open Explorer folders and indexed results | F6 |
+| Hide Rustary and return focus | Esc |
+| Quit while the launcher is visible | Alt+F4 |
 
-## Index and privacy
+## Search by example
 
-By default Rustary scans Desktop, Documents and Downloads under the user profile, plus user and shared Start Menu program folders. Pass one or more folders as arguments to override the defaults. Redirected or cloud folders can require explicit paths. Directory reparse points are not followed during recursion. Active Explorer folder contents are added temporarily. The CLI prints up to 50 results and the desktop app shows up to 100.
+| Query | What it finds |
+| --- | --- |
+| `vs` | Ordered letters, including Visual Studio |
+| `app: notepad` | Applications and shortcuts. The Windows Notepad executable is included explicitly. |
+| `folder: invoices` | Folders matching invoices |
+| `pic: design\logo` | Images matching logo with design in the parent path |
+| `report 2026 doc:` | Documents matching both terms |
 
-    .\rustary.exe "D:\Projects" "D:\Notes"
-    .\find-local.exe "D:\Projects" "pic: photo doc\"
+Spaces separate terms. A backslash marks a parent-path term. Filters include `app:`, `folder:`, `file:`, `pic:`, `doc:`, `video:` and `audio:`. The Apps category includes executable files and Windows shortcuts. A shortcut can point to a document.
 
-The index lives in memory. Filesystem notifications trigger a background rebuild after changes settle. Large roots may cause delays. F5 is available when notifications are unsupported. Rustary stores no keystroke or query history. The current build uses Windows hotkey registration for the first character while Explorer’s file list has focus. A rapid focus change may miss a character. It does not install a system keyboard hook.
+## Open and Save As
 
-## Compatibility
+**Folder suggestions** show up to three distinct filesystem locations from open Explorer windows. Rustary tries to put the most recently active Explorer tab first. Press F6 in the launcher to see the full open-folder list. Virtual locations such as This PC are skipped.
 
-The dialog strip is a separate window that follows the dialog. It can appear above the dialog when there is insufficient space below. Custom dialogs, virtual folders, elevated apps and some Explorer layouts may not work. Explorer automation uses Windows PowerShell and Shell.Application. Multi-tab selection depends on Explorer’s shell window ordering and can vary by Windows version. Only a uniquely resolved tab is navigated. The dialog bridge uses Ctrl+L and checks for a recognized address control before sending the path. Search scoring is independent, without Pinyin or learned ranking.
+**Quick Switch** follows a round trip. Start in a standard file dialog, switch directly to Explorer, navigate to a folder and switch back. Rustary updates the dialog location. Selecting a file through the search strip goes to its parent and preserves the filename field.
 
-## Build and test
+The strip is a separate window that follows the dialog. It can move above the dialog if there is no space below. Custom dialogs, elevated apps and some multi-tab layouts may not expose usable Windows Shell controls. Rustary uses Ctrl+L and verifies the address control before supplying a folder path. Windows PowerShell is required for settings and Explorer automation.
 
-Use stable Rust MSVC and Visual Studio C++ Build Tools with the Windows SDK. Run in this directory.
+## Choose what to index
 
-    cargo test --locked
-    cargo build --release --locked
+Press **F2**. Add folders under Search locations, exclude individual paths, or use **Add name** to skip every directory with that name. Choose **Save & rescan** to apply changes. Restore defaults resets both lists before saving.
 
-The two interactive tests require an idle Windows desktop with Rustary closed. They open temporary Explorer and file-dialog windows.
+- Default roots are existing Desktop, Documents and Downloads folders under the user profile, plus per-user and shared Start Menu program folders. Add redirected folders explicitly.
+- Default exclusions are `.git`, `.svn`, `.hg`, `node_modules`, `__pycache__`, `.venv`, `$Recycle.Bin` and `System Volume Information`.
+- Explicit command-line roots override the configured roots. Exclusions affect scanning. The open-folder switcher can still list an excluded folder.
+- Rustary stores folder rules in `%LOCALAPPDATA%\Rustary\settings.txt`. The index is held in memory. Directory reparse points are skipped during recursion. The launcher does not store search history.
 
-    cargo test --locked --bin rustary -- --ignored --test-threads=1
+The folder watcher groups changes into small batches. Rustary updates individual files and scans newly added directory trees. A rename removes the old path and adds the new one. Pending updates can wait until you finish typing to avoid moving a selection. F5, changes to search roots, watcher errors and notification overflow trigger a full rebuild. F5 keeps the previous index available until the replacement is ready.
 
-The executables are in target\release by default. Install by copying both to %LOCALAPPDATA%\Programs\Rustary and creating a Start Menu shortcut for rustary.exe. No automatic startup entry is needed. To remove this portable installation, quit Rustary and delete its installation directory and shortcut.
+Rustary uses unprivileged Windows folder notifications. It does not require an NTFS volume service, raw disk access or administrator rights. Windows focus events wake the Explorer integration, with a polling fallback if registration fails.
 
+## Command line
+
+```powershell
+# Limit the desktop launcher to these two folders
+.\rustary.exe "D:\Projects" "D:\Reference"
+
+# Print up to 50 matches without opening them
+.\find-local.exe "D:\Projects" "pic: design\logo"
+```
+
+## Performance notes
+
+These are local measurements from one Windows PC. Rustary 0.4.0 and Listary 6.3.5.94 used their existing configurations. They did not index identical locations. The results describe the observed installations and cannot establish which engine searches faster.
+
+| Background measurement | Rustary before optimization | Rustary optimized | Listary |
+| --- | ---: | ---: | ---: |
+| Median private working set | 81.5 MiB | 75.0 MiB | 209.8 MiB |
+| Median total working set | 115.5 MiB | 88.8 MiB | 331.4 MiB |
+| Median private committed memory | 89.0 MiB | 79.4 MiB | 290.3 MiB |
+| CPU time as a fraction of one logical core | 2.63% | 0.36% | 0.35% |
+
+Seven Windows process performance counter samples were taken over about 13 seconds for each run. Rustary was hidden. Listary was sampled starting ten seconds after launch, summing its main process, service and both hook hosts. Short-lived helper processes are excluded. The CPU numbers for optimized Rustary and Listary are effectively tied. Memory residency depends on startup, paging and the workload. An earlier Listary run measured 127.3 MiB private working set and 1.42% CPU. Shared pages may be counted more than once in total working set.
+
+**Index update test** — In a watched folder, one test file was created, renamed and deleted in separate three-second windows. Across those windows, Rustary consumed 3,000 ms of process CPU time before optimization and 78 ms after it. The figures include other background activity. They measure CPU time rather than elapsed time to update a result. The earlier version rebuilt the full index for each change.
+
+The new index shares a normalized parent path among siblings. On a separate 12,486-entry directory, 11 alternating warm CLI runs per build gave median scans of **39.82 ms** for Rustary 0.3.0 and **38.96 ms** for 0.4.0. The query `file: peimage.ts` took **1.03 ms** and **0.99 ms** respectively. These small differences may be noise. Those timings exclude startup and rendering and are not Listary benchmarks.
+
+## Build from source
+
+Use stable Rust with the x64 MSVC toolchain, Visual Studio C++ Build Tools, and the Windows SDK including the resource compiler. The application icon is embedded during the build.
+
+```powershell
+cargo test --locked
+cargo build --release --locked
+```
+
+Binaries are in `target\release` unless CARGO_TARGET_DIR is set. For a portable installation, copy the executables to a folder you control and create a Start Menu shortcut to rustary.exe. The build is unsigned. No startup entry is created automatically.
+
+### Desktop tests
+
+Run on an idle Windows desktop. The first two tests need Rustary closed and open temporary windows. The final test needs the new Rustary build running and a filesystem folder open in Explorer. It checks the suggestion button and filename without saving a file.
+
+```powershell
+cargo test --bin rustary desktop_checks -- --ignored
+cargo test --bin rustary explorer_navigation -- --ignored
+cargo test --bin rustary live_folder_suggestion -- --ignored
+```
+
+## Troubleshooting
+
+- **The launcher disappears.** It hides when it loses focus. Try Alt+Space or relaunch it from Start. If the process has exited, report the Windows version and the sequence of actions.
+- **Typing stays in Explorer.** Start with an unmodified letter or digit in the file pane. Address, search and rename fields keep their normal typing behavior. Very fast focus changes can miss the first key.
+- **An app is missing.** Check its Start Menu shortcut and scan roots. Apps without a shortcut or indexed executable may not appear.
+- **Removing Rustary.** Quit with Alt+F4, delete the installed files and shortcut, and optionally remove the settings file.
